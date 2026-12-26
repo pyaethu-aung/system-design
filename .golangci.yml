@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - gosec
+    - misspell
+    - unconvert
+    - unparam
+    - copyloopvar
+    - noctx
+    - bodyclose
+  exclusions:
+    rules:
+      - linters:
+          - gosec
+        path: _test\.go
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

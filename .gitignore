@@ -1,0 +1,17 @@
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# Go
+*.test
+*.out
+/bin/
+
+# Python and Node samples
+__pycache__/
+.venv/
+node_modules/
+
+# Secrets
+.env
