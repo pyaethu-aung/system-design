@@ -125,6 +125,7 @@ lookup carol  [2 7 9]  all 1      -> probably there, but never added
 | [`bloom/bloom.go`](bloom/bloom.go) | The filter, using only the standard library |
 | [`bloom/bloom_test.go`](bloom/bloom_test.go) | Tests and benchmarks |
 | [`main.go`](main.go) | The demo |
+| [`dbcheck/main.go`](dbcheck/main.go) | Compares the filter with asking a database every time |
 
 ```go
 f, err := bloom.NewForCapacity(100_000, 0.01) // 100,000 names, 1% false positives
@@ -197,6 +198,43 @@ go test -bench . ./bloom-filter/bloom
 ```
 
 The demo prints the 12-bit example step by step, using positions chosen by hand, then measures a real filter.
+
+## Compare with a database
+
+This demo checks usernames against PostgreSQL in two ways:
+
+- **Database only:** every check is a query.
+- **Filter first:** ask the filter. "Definitely not" stops there, and only "probably" becomes a query.
+
+You need Docker. From the repo root:
+
+```bash
+docker compose -f bloom-filter/dbcheck/compose.yaml up -d --wait
+go run ./bloom-filter/dbcheck
+docker compose -f bloom-filter/dbcheck/compose.yaml down -v   # clean up
+```
+
+One run on an Apple M5 laptop, with 1 million usernames, 10,000 checks per row and a 1% error rate:
+
+| Names not taken | Queries, database only | Queries, filter first | Average, database only | Average, filter first | Speedup |
+|---|---|---|---|---|---|
+| 0% | 10,000 | 10,000 | 170.8 µs | 169.2 µs | 1.0x |
+| 50% | 10,000 | 5,047 | 166.9 µs | 85.9 µs | 1.9x |
+| 90% | 10,000 | 1,093 | 166.2 µs | 18.8 µs | 8.8x |
+| 99% | 10,000 | 201 | 170.5 µs | 3.4 µs | 49.8x |
+
+**What it shows**
+
+- The filter doesn't make the database faster. It saves time by **skipping queries**.
+- The gain depends on how many names are not taken. If every name is taken, the filter doesn't help at all.
+- The slowest checks barely improve, because a "probably" still needs a query. The demo prints this as p99, the time that 99% of checks stay within.
+- The cost is 1.2 MB of memory, and under 0.2 seconds to build the filter from the database.
+
+Your times will differ, but the query counts will be the same. Here the database is on the same machine. Across a network, each skipped query usually saves more time.
+
+**Is it a fair test?** The username column is indexed, both ways check the same names in the same order, and an untimed pass warms up the database first. The program stops with an error if the two ways ever give different answers.
+
+**In a real service,** add each new username to the filter when it is saved, or the filter will wrongly say "definitely not". Keep a unique constraint in the database too, because two people can ask for the same name at the same moment.
 
 ## Trade-offs
 
