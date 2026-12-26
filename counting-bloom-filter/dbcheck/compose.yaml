@@ -1,0 +1,18 @@
+name: counting-bloom-filter-demo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    ports:
+      # Only reachable from this machine. Not the same port as the bloom-filter
+      # demo, so both can run at once.
+      - "127.0.0.1:55433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo"]
+      interval: 1s
+      timeout: 3s
+      retries: 60

@@ -78,6 +78,7 @@ Alice and dave share counter 5. It goes down to 1, not 0, so dave is still found
 | [`countingbloom/countingbloom.go`](countingbloom/countingbloom.go) | The filter, using only the standard library |
 | [`countingbloom/countingbloom_test.go`](countingbloom/countingbloom_test.go) | Tests and benchmarks |
 | [`main.go`](main.go) | The demo, which also uses the plain filter from [`bloom-filter`](../bloom-filter/) |
+| [`dbcheck/main.go`](dbcheck/main.go) | Keeps the filter in step with a database while names are added and released |
 
 ```go
 f, err := countingbloom.NewForCapacity(100_000, 0.01) // 100,000 names at a time, 1% false positives
@@ -164,6 +165,60 @@ The demo keeps 100,000 usernames in both filters, each sized for 1% errors. In e
 - The cost is memory: 479 KB against 120 KB.
 
 The results are the same on every run.
+
+## Compare with a database
+
+This demo checks if usernames are taken in PostgreSQL, while old usernames are released and new ones are added. It checks in three ways:
+
+- **Database only:** every check is a query.
+- **Plain filter first:** ask a plain Bloom filter, and query only on a "probably". It can't remove released names.
+- **Counting filter first:** the same, but released names are removed from the filter.
+
+You need Docker. From the repo root:
+
+```bash
+docker compose -f counting-bloom-filter/dbcheck/compose.yaml up -d --wait
+go run ./counting-bloom-filter/dbcheck
+docker compose -f counting-bloom-filter/dbcheck/compose.yaml down -v   # clean up
+```
+
+It takes about 30 seconds. The table always holds 1 million usernames, and each round releases the oldest 500,000 and adds 500,000 new ones. One run on an Apple M5 laptop, with 10,000 checks per row, 90% of them for names that are not taken, and a 1% error rate:
+
+| Round | Database only | Plain filter first | Speedup | Counting filter first | Speedup |
+|---|---|---|---|---|---|
+| 0 | 10,000 queries, 171.4 µs | 1,097 queries, 18.6 µs | 9.2x | 1,097 queries, 18.8 µs | 9.1x |
+| 1 | 10,000 queries, 170.5 µs | 5,757 queries, 99.1 µs | 1.7x | 1,087 queries, 18.8 µs | 9.1x |
+| 2 | 10,000 queries, 170.1 µs | 6,255 queries, 105.6 µs | 1.6x | 1,092 queries, 19.1 µs | 8.9x |
+| 3 | 10,000 queries, 170.0 µs | 6,791 queries, 117.3 µs | 1.4x | 1,092 queries, 19.1 µs | 8.9x |
+| 4 | 10,000 queries, 171.2 µs | 7,460 queries, 129.2 µs | 1.3x | 1,103 queries, 19.2 µs | 8.9x |
+
+Times are the average per check, and each speedup is against the database only.
+
+**What it shows**
+
+- The counting filter stays about 9 times faster as names come and go, because it keeps skipping queries. About 1,000 of its queries are for names that really are taken, so few are wasted.
+- The plain filter gets worse at once. From round 1, half of the names that are not taken are released ones, and it still says "probably" to all of them. After that it slowly fills up, so never-used names start to need queries too.
+- The plain filter never gives a wrong answer here, because the database has the last word. It only stops saving work.
+- The cost is 4.8 MB of memory against 1.2 MB.
+
+Your times will differ, but the query counts will be the same. The program stops with an error if any way gives a wrong answer.
+
+### Keeping the filter and the database in step
+
+The order of the two steps matters. The filter may hold a name that the table doesn't, which costs an extra query. It must never miss a name that the table has.
+
+- **To add a name,** add it to the filter first, then insert the row.
+- **To release a name,** delete the row first, then remove it from the filter.
+
+Let the database decide what to remove:
+
+```sql
+DELETE FROM counting_bloom_demo_users WHERE username = ANY($1) RETURNING username
+```
+
+`RETURNING` lists only the rows that were really deleted, and the demo removes only those from the filter. To test this, every round also asks to release 500,000 names that nobody has. This is how a service avoids the Zoe mistake.
+
+**In a real service,** if an insert fails, take that one add back out of the filter. If the delete is part of a transaction, wait for the commit before you remove the name. Keep a unique constraint in the database too, because two people can ask for the same name at the same moment. This filter also isn't safe for concurrent use, so it would need a lock.
 
 ## Trade-offs
 
