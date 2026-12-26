@@ -8,8 +8,7 @@ Small sample projects that each show one system design pattern in working code. 
 
 | Pattern | What it solves | Code | Video | Blog |
 |---|---|---|---|---|
-
-The first sample is on its way.
+| [Bloom filter](bloom-filter/) | Check "definitely not" or "probably yes" using little memory | [Go](bloom-filter/) | – | – |
 
 ## Run a sample
 
