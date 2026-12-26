@@ -246,7 +246,7 @@ Your times will differ, but the query counts will be the same. Here the database
 | 1% | 1.00% | 9.6 | 7 | 120 KB |
 | 0.1% | 0.09% | 14.4 | 10 | 180 KB |
 
-**No deletes.** Names share bits. In the example, clearing alice's bits also clears bit 5, so dave looks missing even though that name was added. A *counting* Bloom filter supports deletes by using a small counter in place of each bit, which takes more memory.
+**No deletes.** Names share bits. In the example, clearing alice's bits also clears bit 5, so dave looks missing even though that name was added. A [counting Bloom filter](../counting-bloom-filter/) supports deletes by using a small counter in place of each bit, which takes more memory.
 
 **Fixed size.** If you add more items than you planned for, the error rate climbs. You then have to build a bigger filter from the original data.
 
