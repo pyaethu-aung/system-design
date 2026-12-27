@@ -9,6 +9,7 @@ Small sample projects that each show one system design pattern in working code. 
 | Pattern | What it solves | Code | Video | Blog |
 |---|---|---|---|---|
 | [Bloom filter](bloom-filter/) | Check "definitely not" or "probably yes" using little memory | [Go](bloom-filter/) | – | – |
+| [Counting Bloom filter](counting-bloom-filter/) | A Bloom filter that can also remove items | [Go](counting-bloom-filter/) | – | – |
 
 ## Run a sample
 
