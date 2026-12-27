@@ -1,10 +1,11 @@
 // Command dbcheck checks if usernames are taken while old ones are released and
-// new ones are added. It compares three ways: asking PostgreSQL every time,
-// asking a plain Bloom filter first, and asking a counting Bloom filter first.
+// new ones are added. It compares two ways: asking PostgreSQL every time, and
+// asking a counting Bloom filter first.
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/pyaethu-aung/system-design/bloom-filter/bloom"
 	"github.com/pyaethu-aung/system-design/counting-bloom-filter/countingbloom"
 )
 
@@ -51,13 +51,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%d usernames. Memory: plain filter %.1f MB, counting filter %.1f MB.\n",
-		users, megabytes(s.plain.Bits()), megabytes(s.counting.Bits()))
+	fmt.Printf("Filter: %d usernames, %.1f MB\n", users, float64(s.filter.Bits())/8/1e6)
 	fmt.Printf("Each round releases %d usernames and adds %d new ones.\n", replaced, replaced)
 	fmt.Printf("%d checks per row, %d%% for names that are not taken. Times are per check.\n\n", checks, freePercent)
 
-	fmt.Println("       |   DATABASE ONLY   |     PLAIN FILTER FIRST      |    COUNTING FILTER FIRST    |")
-	fmt.Println("round  | queries   average | queries   average   speedup | queries   average   speedup |")
+	fmt.Println("           |     DATABASE ONLY           |      FILTER FIRST           |")
+	fmt.Println("round      | queries   average       p99 | queries   average       p99 | speedup")
 	for round := range rounds + 1 {
 		if round > 0 {
 			if err := s.replaceOldest(ctx); err != nil {
@@ -71,11 +70,10 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-// service holds the table and the two filters that are kept in step with it.
+// service holds the table and the filter that is kept in step with it.
 type service struct {
-	conn     *pgx.Conn
-	plain    *bloom.Filter
-	counting *countingbloom.Filter
+	conn   *pgx.Conn
+	filter *countingbloom.Filter
 
 	// Usernames are numbered in the order they are added. Those from oldest up
 	// to oldest+users are taken, and all before oldest have been released.
@@ -88,17 +86,13 @@ func usedName(i int) string  { return fmt.Sprintf("user-%07d", 2*i) }
 func neverName(i int) string { return fmt.Sprintf("user-%07d", 2*i+1) }
 
 // newService refills the table, because the last run changed it, and then
-// creates the filters.
+// creates the filter.
 func newService(ctx context.Context, conn *pgx.Conn) (*service, error) {
-	plain, err := bloom.NewForCapacity(users, errorRate)
+	filter, err := countingbloom.NewForCapacity(users, errorRate)
 	if err != nil {
 		return nil, err
 	}
-	counting, err := countingbloom.NewForCapacity(users, errorRate)
-	if err != nil {
-		return nil, err
-	}
-	s := &service{conn: conn, plain: plain, counting: counting}
+	s := &service{conn: conn, filter: filter}
 
 	// PRIMARY KEY also creates the index that makes the database lookup fast.
 	_, err = conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS counting_bloom_demo_users (username text PRIMARY KEY)`)
@@ -116,11 +110,10 @@ func newService(ctx context.Context, conn *pgx.Conn) (*service, error) {
 
 // add takes n new usernames, starting with number first.
 func (s *service) add(ctx context.Context, first, n int) error {
-	// Filters first: a name in a filter but not yet in the table costs an extra
+	// Filter first: a name in the filter but not yet in the table costs an extra
 	// query, while the other way round gives a wrong "definitely not".
 	for i := range n {
-		s.plain.Add(usedName(first + i))
-		s.counting.Add(usedName(first + i))
+		s.filter.Add(usedName(first + i))
 	}
 	rows := pgx.CopyFromSlice(n, func(i int) ([]any, error) {
 		return []any{usedName(first + i)}, nil
@@ -147,7 +140,7 @@ func (s *service) release(ctx context.Context, names []string) (int, error) {
 		return 0, fmt.Errorf("release usernames: %w", err)
 	}
 	for _, name := range deleted {
-		s.counting.Remove(name) // the plain filter has no way to do this
+		s.filter.Remove(name)
 	}
 	return len(deleted), nil
 }
@@ -194,49 +187,39 @@ func (s *service) compare(ctx context.Context, round int) error {
 			`SELECT EXISTS (SELECT 1 FROM counting_bloom_demo_users WHERE username = $1)`, name).Scan(&taken)
 		return taken, err
 	}
-	askFirst := func(mayContain func(string) bool) func(string) (bool, error) {
-		return func(name string) (taken bool, err error) {
-			if !mayContain(name) {
-				return false, nil // definitely not taken, so no query is needed
-			}
-			return askDatabase(name)
+	askFilterFirst := func(name string) (taken bool, err error) {
+		if !s.filter.MayContain(name) {
+			return false, nil // definitely not taken, so no query is needed
 		}
+		return askDatabase(name)
 	}
 
-	// One untimed pass loads the pages into the database's cache, so that the
-	// ways measured later get no advantage. Its answers are the correct ones.
-	want, _, err := measure(names, askDatabase)
-	if err != nil {
+	// One untimed pass loads the pages into the database's cache, so that
+	// whichever way is measured second gets no advantage.
+	if _, err := measure(names, askDatabase); err != nil {
 		return err
 	}
 
-	fmt.Printf("%5d  |", round)
-	var dbAverage time.Duration
-	for _, way := range []struct {
-		name    string
-		isTaken func(string) (bool, error)
-	}{
-		{"database only", askDatabase}, // first, because the speedups compare with it
-		{"plain filter", askFirst(s.plain.MayContain)},
-		{"counting filter", askFirst(s.counting.MayContain)},
-	} {
-		queries = 0
-		got, average, err := measure(names, way.isTaken)
-		if err != nil {
-			return err
-		}
-		if !slices.Equal(got, want) {
-			return fmt.Errorf("%s gave a wrong answer", way.name)
-		}
-		fmt.Printf(" %7d %9s", queries, micros(average))
-		if dbAverage == 0 {
-			dbAverage = average
-		} else {
-			fmt.Printf(" %8.1fx", float64(dbAverage)/float64(average))
-		}
-		fmt.Print(" |")
+	queries = 0
+	db, err := measure(names, askDatabase)
+	if err != nil {
+		return err
 	}
-	fmt.Println()
+	dbQueries := queries
+
+	queries = 0
+	filtered, err := measure(names, askFilterFirst)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(db.answers, filtered.answers) {
+		return errors.New("the two ways gave different answers")
+	}
+
+	fmt.Printf("%9d  | %7d %9s %9s | %7d %9s %9s | %6.1fx\n", round,
+		dbQueries, micros(db.average()), micros(db.p99()),
+		queries, micros(filtered.average()), micros(filtered.p99()),
+		float64(db.total)/float64(filtered.total))
 	return nil
 }
 
@@ -261,18 +244,37 @@ func (s *service) pickNames(round int) []string {
 	return names
 }
 
-func measure(names []string, isTaken func(string) (bool, error)) (answers []bool, average time.Duration, err error) {
-	answers = make([]bool, len(names))
-	start := time.Now()
-	for i, name := range names {
-		if answers[i], err = isTaken(name); err != nil {
-			return nil, 0, fmt.Errorf("check %s: %w", name, err)
-		}
-	}
-	return answers, time.Since(start) / time.Duration(len(names)), nil
+type result struct {
+	answers []bool
+	times   []time.Duration
+	total   time.Duration
 }
 
-func megabytes(bits uint64) float64 { return float64(bits) / 8 / 1e6 }
+func (r result) average() time.Duration { return r.total / time.Duration(len(r.times)) }
+
+// p99 is the time that 99% of checks stayed within.
+func (r result) p99() time.Duration {
+	sorted := slices.Sorted(slices.Values(r.times))
+	return sorted[len(sorted)*99/100-1]
+}
+
+func measure(names []string, isTaken func(string) (bool, error)) (result, error) {
+	r := result{
+		answers: make([]bool, len(names)),
+		times:   make([]time.Duration, len(names)),
+	}
+	for i, name := range names {
+		start := time.Now()
+		taken, err := isTaken(name)
+		if err != nil {
+			return result{}, fmt.Errorf("check %s: %w", name, err)
+		}
+		r.times[i] = time.Since(start)
+		r.total += r.times[i]
+		r.answers[i] = taken
+	}
+	return r, nil
+}
 
 func micros(d time.Duration) string {
 	return fmt.Sprintf("%.1fµs", float64(d.Nanoseconds())/1000)

@@ -168,11 +168,10 @@ The results are the same on every run.
 
 ## Compare with a database
 
-This demo checks if usernames are taken in PostgreSQL, while old usernames are released and new ones are added. It checks in three ways:
+This demo checks if usernames are taken in PostgreSQL, while old usernames are released and new ones are added. It checks in two ways:
 
 - **Database only:** every check is a query.
-- **Plain filter first:** ask a plain Bloom filter, and query only on a "probably". It can't remove released names.
-- **Counting filter first:** the same, but released names are removed from the filter.
+- **Filter first:** ask the counting filter. "Definitely not" stops there, and only "probably" becomes a query. Released names are removed from the filter.
 
 You need Docker. From the repo root:
 
@@ -184,24 +183,25 @@ docker compose -f counting-bloom-filter/dbcheck/compose.yaml down -v   # clean u
 
 It takes about 30 seconds. The table always holds 1 million usernames, and each round releases the oldest 500,000 and adds 500,000 new ones. One run on an Apple M5 laptop, with 10,000 checks per row, 90% of them for names that are not taken, and a 1% error rate:
 
-| Round | Database only | Plain filter first | Speedup | Counting filter first | Speedup |
+| Round | Queries, database only | Queries, filter first | Average, database only | Average, filter first | Speedup |
 |---|---|---|---|---|---|
-| 0 | 10,000 queries, 171.4 µs | 1,097 queries, 18.6 µs | 9.2x | 1,097 queries, 18.8 µs | 9.1x |
-| 1 | 10,000 queries, 170.5 µs | 5,757 queries, 99.1 µs | 1.7x | 1,087 queries, 18.8 µs | 9.1x |
-| 2 | 10,000 queries, 170.1 µs | 6,255 queries, 105.6 µs | 1.6x | 1,092 queries, 19.1 µs | 8.9x |
-| 3 | 10,000 queries, 170.0 µs | 6,791 queries, 117.3 µs | 1.4x | 1,092 queries, 19.1 µs | 8.9x |
-| 4 | 10,000 queries, 171.2 µs | 7,460 queries, 129.2 µs | 1.3x | 1,103 queries, 19.2 µs | 8.9x |
-
-Times are the average per check, and each speedup is against the database only.
+| 0 | 10,000 | 1,097 | 168.6 µs | 18.7 µs | 9.0x |
+| 1 | 10,000 | 1,087 | 174.9 µs | 18.6 µs | 9.4x |
+| 2 | 10,000 | 1,092 | 167.6 µs | 19.2 µs | 8.7x |
+| 3 | 10,000 | 1,092 | 169.8 µs | 18.5 µs | 9.2x |
+| 4 | 10,000 | 1,103 | 168.6 µs | 18.8 µs | 9.0x |
 
 **What it shows**
 
-- The counting filter stays about 9 times faster as names come and go, because it keeps skipping queries. About 1,000 of its queries are for names that really are taken, so few are wasted.
-- The plain filter gets worse at once. From round 1, half of the names that are not taken are released ones, and it still says "probably" to all of them. After that it slowly fills up, so never-used names start to need queries too.
-- The plain filter never gives a wrong answer here, because the database has the last word. It only stops saving work.
-- The cost is 4.8 MB of memory against 1.2 MB.
+- The filter stays about 9 times faster on average as names come and go, because it keeps skipping queries.
+- Released names are really forgotten. From round 1, half of the names that are not taken are released ones, and the number of queries doesn't grow.
+- About 1,000 of the queries are for names that really are taken, so only about 100 are wasted.
+- The slowest checks improve much less, because a "probably" still needs a query. The demo prints this as p99, the time that 99% of checks stay within.
+- The cost is 4.8 MB of memory.
 
-Your times will differ, but the query counts will be the same. The program stops with an error if any way gives a wrong answer.
+A plain Bloom filter isn't in this table because it can't remove released names. [Compare with a plain Bloom filter](#compare-with-a-plain-bloom-filter) shows what happens if you use one anyway.
+
+Your times will differ, but the query counts will be the same. The program stops with an error if the two ways ever give different answers.
 
 ### Keeping the filter and the database in step
 
