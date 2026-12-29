@@ -39,6 +39,12 @@ type Summary struct {
 
 const top = 10
 
+// Valid reports whether the body was a list and every order has a list of items.
+// JSON decoding leaves a missing or null list as nil.
+func Valid(orders []Order) bool {
+	return orders != nil && !slices.ContainsFunc(orders, func(o Order) bool { return o.Items == nil })
+}
+
 // Report sums up the orders per customer.
 func Report(orders []Order) Summary {
 	byCustomer := make(map[string]*customer)

@@ -9,7 +9,7 @@ import (
 
 func POST(w http.ResponseWriter, r *http.Request) {
 	var list []orders.Order
-	if err := json.NewDecoder(r.Body).Decode(&list); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&list); err != nil || !orders.Valid(list) {
 		http.Error(w, `{"error":"body must be a list of orders"}`, http.StatusBadRequest)
 		return
 	}
