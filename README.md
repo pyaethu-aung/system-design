@@ -10,6 +10,7 @@ Small sample projects that each show one system design pattern in working code. 
 |---|---|---|---|---|
 | [Bloom filter](bloom-filter/) | Check "definitely not" or "probably yes" using little memory | [Go](bloom-filter/) | – | – |
 | [Counting Bloom filter](counting-bloom-filter/) | A Bloom filter that can also remove items | [Go](counting-bloom-filter/) | – | – |
+| [Go routes in Next.js](nextjs-go-routes/) | Move CPU-heavy API routes from Node.js to Go, and measure if it helps | [Go and TypeScript](nextjs-go-routes/) | – | – |
 
 ## Run a sample
 

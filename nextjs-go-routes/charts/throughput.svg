@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="158" viewBox="0 0 720 158" role="img">
+<title>Throughput of route.go in next start</title>
+<style>
+text { font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #191919 }
+.title { font-size: 18px; font-weight: 600 }
+.group { font-weight: 600 }
+.muted { fill: #666666 }
+.surface { fill: #ffffff }
+.axis { stroke: #c2c2c2 }
+.node { fill: #257de0 }
+.go { fill: #f47230 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #efefef }
+  .muted { fill: #9c9c9c }
+  .surface { fill: #191919 }
+  .axis { stroke: #474747 }
+  .node { fill: #338ced }
+  .go { fill: #e76624 }
+}
+</style>
+<rect class="surface" width="720" height="158" rx="8"/>
+<text x="24" y="36" class="title" text-anchor="start">Throughput of route.go in next start</text>
+<text x="24" y="58" class="muted" text-anchor="start">Requests per second with 50 connections, higher is better</text>
+<text x="152" y="96" class="muted" text-anchor="end">Via Node.js</text>
+<path class="node" d="M164 80h315a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-315z"/>
+<text x="491" y="96" class="value" text-anchor="start">29,884</text>
+<text x="152" y="128" class="muted" text-anchor="end">Direct Go</text>
+<path class="go" d="M164 112h436a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-436z"/>
+<text x="612" y="128" class="value" text-anchor="start">41,179</text>
+<line class="axis" x1="164" x2="164" y1="76" y2="138"/>
+</svg>
