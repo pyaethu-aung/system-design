@@ -105,6 +105,57 @@ Reading the same 50,000 orders in a separate test took:
 - It is one laptop, not a production server.
 - We use a test version of Next.js, because 16.5.3 on npm doesn't include the new Go server.
 
+## Results in Docker: 2 CPUs and 512 MB
+
+A laptop has far more CPU and memory than a small production container. So we ran the same benchmark again with limits.
+
+| | Spec |
+|---|---|
+| Each server | Its own container with 2 CPUs, 512 MB of memory and no swap |
+| The benchmark | Another container, without limits |
+| Machine | The same laptop, Docker 29.10.2 in a Linux arm64 VM with 10 CPUs and 8 GB of memory |
+| Versions | The same as above, on Debian 13 |
+
+To run it, start Docker and use these commands from the repo root:
+
+```bash
+docker build -f nextjs-go-routes/Dockerfile -t nextjs-go-routes .
+docker run --rm --init -v /var/run/docker.sock:/var/run/docker.sock nextjs-go-routes
+```
+
+The second command lets the benchmark control Docker, because it starts a new container for each server. That is like giving it full access to your machine, so only do this with images you trust.
+
+| CPU time for 200 requests | route.ts | route.go | Compared with route.ts |
+|---|---|---|---|
+| orders, standard JSON library | 10.50 s | 9.13 s | **13% less** |
+| orders, go-json | 10.50 s | 4.17 s | **60% less** |
+| primes | 8.61 s | 4.44 s | **48% less** |
+
+| hello, 50 connections | Via Node.js | Direct Go | Difference |
+|---|---|---|---|
+| Requests per second | 23,796 | 26,232 | **1.1x** |
+| p99 | 3.16 ms | 43.46 ms | **14x as long** |
+| CPU time per request | 64 µs | 76 µs | 20% more |
+
+A second run gave nearly the same numbers, and no server ran out of memory.
+
+To see which limit matters, we also ran it with only the CPU limit, and with no limits:
+
+| In Docker | No limits | 2 CPUs | 2 CPUs and 512 MB |
+|---|---|---|---|
+| orders, route.ts | 4.65 s | 4.47 s | 10.50 s |
+| orders, route.go | 9.52 s | 11.28 s | 9.13 s |
+| orders, go-json | 4.21 s | 4.26 s | 4.17 s |
+| Direct Go, requests per second | 43,968 | 24,853 | 26,232 |
+| Direct Go, p99 | 3.04 ms | 43.45 ms | 43.46 ms |
+
+**What it shows**
+
+- **Little memory made Node.js much slower at large JSON.** With 512 MB, `route.ts` used more than twice the CPU time for orders. Node.js probably uses a smaller heap there and has to clean it up more often, but we did not check this. Primes needs almost no memory and did not change.
+- **So the winner changed.** On the laptop, Go with its standard library used twice as much CPU time for orders. Here it used a little less.
+- **2 CPUs took away most of the gain of the direct Go server.** Via Node.js, the limit made almost no difference to hello.
+- **The slowest direct Go requests had to wait for Docker.** When a container uses up its CPU time, Docker pauses it until the next 0.1 s slice. That happened in almost every slice, because the benchmark sends as many requests as it can. With less traffic, p99 should be lower.
+
 ## Trade-offs
 
 - **Two languages.** You need the Go toolchain to build, and people who can maintain both.

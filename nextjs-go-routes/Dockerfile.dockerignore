@@ -1,0 +1,7 @@
+*
+!go.mod
+!go.sum
+!nextjs-go-routes
+**/node_modules
+**/.next
+**/*.tsbuildinfo

@@ -45,17 +45,18 @@ const (
 func main() {
 	dir := flag.String("dir", "nextjs-go-routes", "folder of this sample")
 	charts := flag.Bool("charts", false, "write the results to charts/*.svg")
+	image := flag.String("docker", "", "run each server in a limited container of this image, see the README")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *dir, *charts); err != nil {
+	if err := run(ctx, *dir, *image, *charts); err != nil {
 		stop()
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, dir string, charts bool) error {
+func run(ctx context.Context, dir, image string, charts bool) error {
 	web := filepath.Join(dir, "web")
 	if _, err := os.Stat(filepath.Join(web, ".next", "BUILD_ID")); err != nil {
 		return fmt.Errorf("the app is not built. Run: (cd %s && npm ci && go mod download && npm run build)", web)
@@ -64,18 +65,23 @@ func run(ctx context.Context, dir string, charts bool) error {
 		return err
 	}
 
+	if image != "" {
+		fmt.Printf("Each server runs in a container with %s CPUs and %s of memory\n\n", serverCPUs, serverMemory)
+	}
+	a := app{web, image}
+
 	work, err := workloads()
 	if err != nil {
 		return err
 	}
-	if err := checkAnswers(ctx, web, work); err != nil {
+	if err := checkAnswers(ctx, a, work); err != nil {
 		return err
 	}
-	cpu, err := compareCPU(ctx, web, work)
+	cpu, err := compareCPU(ctx, a, work)
 	if err != nil {
 		return err
 	}
-	throughput, err := compareThroughput(ctx, web)
+	throughput, err := compareThroughput(ctx, a)
 	if err != nil {
 		return err
 	}
@@ -159,8 +165,8 @@ func makeOrders() []order {
 }
 
 // checkAnswers makes sure that all routes of a workload do the same work.
-func checkAnswers(ctx context.Context, web string, work []workload) error {
-	return withServer(ctx, web, false, func(s *server) error {
+func checkAnswers(ctx context.Context, a app, work []workload) error {
+	return withServer(ctx, a, false, func(s *server) error {
 		client := newClient(1)
 		for _, w := range work {
 			var want []byte
@@ -194,7 +200,7 @@ type routeCPU struct {
 
 // compareCPU gives each route its own fresh server, so garbage left by one route
 // is not cleaned up on another route's time.
-func compareCPU(ctx context.Context, web string, work []workload) ([]cpuResult, error) {
+func compareCPU(ctx context.Context, a app, work []workload) ([]cpuResult, error) {
 	fmt.Printf("CPU time of the whole server for %d requests, one at a time\n\n", cpuRequests)
 	fmt.Println("workload  route             |     total = Node.js + Go process | against route.ts")
 
@@ -202,7 +208,7 @@ func compareCPU(ctx context.Context, web string, work []workload) ([]cpuResult, 
 	for _, w := range work {
 		res := cpuResult{workload: w.name}
 		for _, r := range w.routes {
-			used, err := measureCPU(ctx, web, w.request(r))
+			used, err := measureCPU(ctx, a, w.request(r))
 			if err != nil {
 				return nil, fmt.Errorf("%s in %s: %w", w.name, r.name, err)
 			}
@@ -220,8 +226,8 @@ func compareCPU(ctx context.Context, web string, work []workload) ([]cpuResult, 
 	return results, nil
 }
 
-func measureCPU(ctx context.Context, web string, r request) (used cpuTime, err error) {
-	err = withServer(ctx, web, false, func(s *server) error {
+func measureCPU(ctx context.Context, a app, r request) (used cpuTime, err error) {
+	err = withServer(ctx, a, false, func(s *server) error {
 		client := newClient(1)
 		repeat := func(n int) error {
 			for range n {
@@ -234,14 +240,14 @@ func measureCPU(ctx context.Context, web string, r request) (used cpuTime, err e
 		if err := repeat(cpuWarmup); err != nil {
 			return err
 		}
-		before, err := readCPU(ctx, s.pid())
+		before, err := readCPU(ctx, s.pid)
 		if err != nil {
 			return err
 		}
 		if err := repeat(cpuRequests); err != nil {
 			return err
 		}
-		after, err := readCPU(ctx, s.pid())
+		after, err := readCPU(ctx, s.pid)
 		if err != nil {
 			return err
 		}
@@ -259,17 +265,17 @@ type throughputResult struct {
 
 type throughputResults struct{ viaNode, direct throughputResult }
 
-func compareThroughput(ctx context.Context, web string) (throughputResults, error) {
+func compareThroughput(ctx context.Context, a app) (throughputResults, error) {
 	fmt.Printf("Throughput of route.go (hello), %d connections, median of %d runs of %s\n\n", connections, runs, runTime)
 	fmt.Println("server      |    req/s       p99   CPU per request")
 
 	var res throughputResults
 	var err error
-	if res.viaNode, err = measureThroughput(ctx, web, false); err != nil {
+	if res.viaNode, err = measureThroughput(ctx, a, false); err != nil {
 		return res, fmt.Errorf("via Node.js: %w", err)
 	}
 	printThroughput("via Node.js", res.viaNode)
-	if res.direct, err = measureThroughput(ctx, web, true); err != nil {
+	if res.direct, err = measureThroughput(ctx, a, true); err != nil {
 		return res, fmt.Errorf("direct Go: %w", err)
 	}
 	printThroughput("direct Go", res.direct)
@@ -286,9 +292,9 @@ func printThroughput(name string, r throughputResult) {
 		r.p99.Round(10*time.Microsecond), r.cpuPerCall.Round(time.Microsecond))
 }
 
-func measureThroughput(ctx context.Context, web string, newServer bool) (median throughputResult, err error) {
+func measureThroughput(ctx context.Context, a app, newServer bool) (median throughputResult, err error) {
 	hello := request{method: http.MethodGet, path: "/api/go/hello"}
-	err = withServer(ctx, web, newServer, func(s *server) error {
+	err = withServer(ctx, a, newServer, func(s *server) error {
 		client := newClient(connections)
 		// The first request starts the Go process. Until then, the new server has
 		// no address for it and sends every request to Node.js.
@@ -301,7 +307,7 @@ func measureThroughput(ctx context.Context, web string, newServer bool) (median 
 
 		var results []throughputResult
 		for range runs {
-			before, err := readCPU(ctx, s.pid())
+			before, err := readCPU(ctx, s.pid)
 			if err != nil {
 				return err
 			}
@@ -309,7 +315,7 @@ func measureThroughput(ctx context.Context, web string, newServer bool) (median 
 			if err != nil {
 				return err
 			}
-			after, err := readCPU(ctx, s.pid())
+			after, err := readCPU(ctx, s.pid)
 			if err != nil {
 				return err
 			}
@@ -363,8 +369,8 @@ func printVersions(ctx context.Context, web string) error {
 }
 
 // withServer runs fn against a new server and always stops the server after.
-func withServer(ctx context.Context, web string, newServer bool, fn func(*server) error) error {
-	s, err := startServer(ctx, web, newServer)
+func withServer(ctx context.Context, a app, newServer bool, fn func(*server) error) error {
+	s, err := startServer(ctx, a, newServer)
 	if err != nil {
 		return err
 	}
