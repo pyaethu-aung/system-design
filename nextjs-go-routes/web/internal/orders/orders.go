@@ -1,5 +1,5 @@
-// Package orders is the work that both Go orders routes share. It must do the
-// same as ../../app/api/ts/orders/route.ts.
+// Package orders is the work that the Go routes share. It must do the same as
+// ../../lib/orders.ts.
 package orders
 
 import (
@@ -11,10 +11,11 @@ import (
 type Order struct {
 	ID       string `json:"id"`
 	Customer string `json:"customer"`
-	Items    []item `json:"items"`
+	Items    []Item `json:"items"`
 }
 
-type item struct {
+// Item is one line of an order.
+type Item struct {
 	SKU      string `json:"sku"`
 	Quantity int    `json:"quantity"`
 	Cents    int    `json:"cents"`
