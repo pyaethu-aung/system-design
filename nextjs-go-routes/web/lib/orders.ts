@@ -4,15 +4,39 @@
 export type Order = {
   id: string;
   customer: string;
-  items: { sku: string; quantity: number; cents: number }[];
+  items: Item[];
 };
+
+export type Item = { sku: string; quantity: number; cents: number };
 
 type Customer = { customer: string; orders: number; cents: number };
 
 const TOP = 10;
+const MAX_INT = 2 ** 31 - 1; // of an int column in the database
 
 export function isOrders(body: unknown): body is Order[] {
-  return Array.isArray(body) && body.every((order) => Array.isArray(order?.items));
+  return (
+    Array.isArray(body) &&
+    body.every((order) => order?.customer && typeof order.customer === "string" && isItems(order.items))
+  );
+}
+
+// isItems checks each item, and that the total of the order fits in the int
+// columns and sums of the database.
+export function isItems(items: any): items is Item[] {
+  if (!Array.isArray(items)) return false;
+  let total = 0;
+  for (const item of items) {
+    if (!item?.sku || typeof item.sku !== "string") return false;
+    if (!isInt(item.quantity, 1) || !isInt(item.cents, 0)) return false;
+    total += item.quantity * item.cents;
+    if (total > MAX_INT) return false;
+  }
+  return true;
+}
+
+export function isInt(value: unknown, min: number): value is number {
+  return Number.isInteger(value) && (value as number) >= min && (value as number) <= MAX_INT;
 }
 
 export function report(orders: Order[]) {

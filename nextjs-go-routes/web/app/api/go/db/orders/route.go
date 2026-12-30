@@ -69,7 +69,7 @@ func find(ctx context.Context, customer int32) ([]row, error) {
 // POST adds one order and its items.
 func POST(w http.ResponseWriter, r *http.Request) {
 	var order newOrder
-	if err := json.NewDecoder(r.Body).Decode(&order); err != nil || order.Customer < 1 || len(order.Items) == 0 {
+	if err := json.NewDecoder(r.Body).Decode(&order); err != nil || order.Customer < 1 || len(order.Items) == 0 || !orders.ValidItems(order.Items) {
 		http.Error(w, `{"error":"body must be an order with items"}`, http.StatusBadRequest)
 		return
 	}

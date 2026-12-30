@@ -1,5 +1,6 @@
 // Must do the same work as ../../../go/db/orders/route.go.
 import { pool } from "../../../../../lib/db";
+import { isInt, isItems, type Item } from "../../../../../lib/orders";
 
 // Queries with a name are prepared once per connection, as pgx does in Go.
 const LATEST = {
@@ -22,15 +23,12 @@ const ADD_ITEMS = {
     SELECT $1, * FROM unnest($2::text[], $3::int[], $4::int[])`,
 };
 
-type NewOrder = {
-  customer: number;
-  items: { sku: string; quantity: number; cents: number }[];
-};
+type NewOrder = { customer: number; items: Item[] };
 
 // GET returns the latest 20 orders of one customer.
 export async function GET(request: Request) {
   const customer = Number(new URL(request.url).searchParams.get("customer"));
-  if (!Number.isInteger(customer) || customer < 1) {
+  if (!isInt(customer, 1)) {
     return Response.json({ error: "customer must be a number from 1" }, { status: 400 });
   }
   try {
@@ -60,12 +58,7 @@ export async function POST(request: Request) {
 }
 
 function isNewOrder(body: any): body is NewOrder {
-  return (
-    Number.isInteger(body?.customer) &&
-    body.customer >= 1 &&
-    Array.isArray(body.items) &&
-    body.items.length > 0
-  );
+  return isInt(body?.customer, 1) && isItems(body.items) && body.items.length > 0;
 }
 
 async function add({ customer, items }: NewOrder): Promise<number> {

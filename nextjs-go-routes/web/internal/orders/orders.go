@@ -4,6 +4,7 @@ package orders
 
 import (
 	"cmp"
+	"math"
 	"slices"
 )
 
@@ -40,10 +41,28 @@ type Summary struct {
 
 const top = 10
 
-// Valid reports whether the body was a list and every order has a list of items.
-// JSON decoding leaves a missing or null list as nil.
+// Valid reports whether the body was a list of orders. JSON decoding leaves a
+// missing or null list as nil.
 func Valid(orders []Order) bool {
-	return orders != nil && !slices.ContainsFunc(orders, func(o Order) bool { return o.Items == nil })
+	return orders != nil && !slices.ContainsFunc(orders, func(o Order) bool {
+		return o.Customer == "" || !ValidItems(o.Items)
+	})
+}
+
+// ValidItems checks each item, and that the total of the order fits in the int
+// columns and sums of the database.
+func ValidItems(items []Item) bool {
+	total := 0
+	for _, it := range items {
+		if it.SKU == "" || it.Quantity < 1 || it.Quantity > math.MaxInt32 || it.Cents < 0 || it.Cents > math.MaxInt32 {
+			return false
+		}
+		total += it.Quantity * it.Cents
+		if total > math.MaxInt32 {
+			return false
+		}
+	}
+	return items != nil
 }
 
 // Report sums up the orders per customer.
