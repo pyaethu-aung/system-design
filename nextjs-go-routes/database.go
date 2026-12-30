@@ -66,12 +66,20 @@ CREATE INDEX ON order_items (order_id);
 
 // withDatabase runs fn while a new, filled PostgreSQL container is running. It
 // shares the network of this container, so servers reach it on 127.0.0.1.
-func withDatabase(ctx context.Context, fn func(id string) error) (err error) {
+func withDatabase(ctx context.Context, fn func(container string) error) (err error) {
 	self, err := os.Hostname() // the ID of this container
 	if err != nil {
 		return err
 	}
-	out, err := exec.CommandContext(ctx, "docker", "run", "--detach", "--rm", "--quiet", //nolint:gosec // fixed arguments
+	name := "nextjs-go-routes-db-" + self
+	defer func() {
+		// Set up first, because Ctrl+C can also come while the container starts.
+		// Not CommandContext, which would not run after Ctrl+C.
+		if out, rmErr := exec.Command("docker", "rm", "--force", "--volumes", name).CombinedOutput(); rmErr != nil { //nolint:gosec,noctx // our own container
+			err = errors.Join(err, fmt.Errorf("remove the database: %w: %s", rmErr, out))
+		}
+	}()
+	_, err = exec.CommandContext(ctx, "docker", "run", "--detach", "--rm", "--quiet", "--name", name, //nolint:gosec // fixed arguments
 		"--cpus", dbCPUs, "--memory", dbMemory, "--memory-swap", dbMemory,
 		"--network", "container:"+self,
 		"-e", "POSTGRES_USER=demo", "-e", "POSTGRES_PASSWORD=demo",
@@ -79,17 +87,10 @@ func withDatabase(ctx context.Context, fn func(id string) error) (err error) {
 	if err != nil {
 		return fmt.Errorf("start the database: %w", withStderr(err))
 	}
-	id := strings.TrimSpace(string(out))
-	defer func() {
-		// Not CommandContext: also clean up after Ctrl+C.
-		if out, rmErr := exec.Command("docker", "rm", "--force", "--volumes", id).CombinedOutput(); rmErr != nil { //nolint:gosec,noctx // our own container
-			err = errors.Join(err, fmt.Errorf("remove the database: %w: %s", rmErr, out))
-		}
-	}()
 	if err := fillDatabase(ctx); err != nil {
 		return fmt.Errorf("fill the database: %w", err)
 	}
-	return fn(id)
+	return fn(name)
 }
 
 func withStderr(err error) error {
