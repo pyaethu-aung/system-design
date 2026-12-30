@@ -46,17 +46,21 @@ func main() {
 	dir := flag.String("dir", "nextjs-go-routes", "folder of this sample")
 	charts := flag.Bool("charts", false, "write the results to charts/*.svg")
 	image := flag.String("docker", "", "run each server in a limited container of this image, see the README")
+	db := flag.Bool("db", false, "send mixed traffic to routes with a database instead, needs -docker")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *dir, *image, *charts); err != nil {
+	if err := run(ctx, *dir, *image, *charts, *db); err != nil {
 		stop()
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, dir, image string, charts bool) error {
+func run(ctx context.Context, dir, image string, charts, db bool) error {
+	if db && image == "" {
+		return errors.New("-db needs -docker, see the README")
+	}
 	web := filepath.Join(dir, "web")
 	if _, err := os.Stat(filepath.Join(web, ".next", "BUILD_ID")); err != nil {
 		return fmt.Errorf("the app is not built. Run: (cd %s && npm ci && go mod download && npm run build)", web)
@@ -68,7 +72,10 @@ func run(ctx context.Context, dir, image string, charts bool) error {
 	if image != "" {
 		fmt.Printf("Each server runs in a container with %s CPUs and %s of memory\n\n", serverCPUs, serverMemory)
 	}
-	a := app{web, image}
+	a := app{web: web, image: image}
+	if db {
+		return compareTraffic(ctx, a)
+	}
 
 	work, err := workloads()
 	if err != nil {
@@ -147,14 +154,7 @@ func makeOrders() []order {
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // repeatable test data
 	orders := make([]order, orderCount)
 	for i := range orders {
-		items := make([]item, 1+rng.IntN(5))
-		for j := range items {
-			items[j] = item{
-				SKU:      fmt.Sprintf("sku-%d", rng.IntN(5_000)),
-				Quantity: 1 + rng.IntN(5),
-				Cents:    100 + rng.IntN(20_000),
-			}
-		}
+		items := makeItems(rng)
 		orders[i] = order{
 			ID:       fmt.Sprintf("order-%d", i),
 			Customer: fmt.Sprintf("customer-%d", rng.IntN(customerCount)),
@@ -162,6 +162,18 @@ func makeOrders() []order {
 		}
 	}
 	return orders
+}
+
+func makeItems(rng *rand.Rand) []item {
+	items := make([]item, 1+rng.IntN(5))
+	for i := range items {
+		items[i] = item{
+			SKU:      fmt.Sprintf("sku-%d", rng.IntN(5_000)),
+			Quantity: 1 + rng.IntN(5),
+			Cents:    100 + rng.IntN(20_000),
+		}
+	}
+	return items
 }
 
 // checkAnswers makes sure that all routes of a workload do the same work.

@@ -30,7 +30,7 @@ func newClient(connections int) *http.Client {
 	}
 }
 
-// send returns the response body. Any status other than 200 is an error.
+// send returns the response body. Any status other than 2xx is an error.
 func send(ctx context.Context, client *http.Client, url string, r request) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, r.method, url+r.path, bytes.NewReader(r.body))
 	if err != nil {
@@ -48,7 +48,7 @@ func send(ctx context.Context, client *http.Client, url string, r request) ([]by
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("%s %s: %s", r.method, r.path, resp.Status)
 	}
 	return body, nil

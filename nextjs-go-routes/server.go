@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -26,8 +27,9 @@ const (
 
 // app says where the built Next.js app is and how to run it.
 type app struct {
-	web   string // folder of the app
-	image string // run each server in a limited container of this image, if set
+	web   string   // folder of the app
+	image string   // run each server in a limited container of this image, if set
+	env   []string // extra variables for the container
 }
 
 // server is a running next start.
@@ -99,15 +101,18 @@ func inContainer(a app, args []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]string{
+	command := []string{
 		"docker", "run", "--rm",
 		"--cpus", serverCPUs,
 		"--memory", serverMemory, "--memory-swap", serverMemory, // no swap
 		"--network", "container:" + self,
 		"--pid", "container:" + self,
 		"--workdir", web,
-		a.image,
-	}, args...), nil
+	}
+	for _, e := range a.env {
+		command = append(command, "--env", e)
+	}
+	return slices.Concat(command, []string{a.image}, args), nil
 }
 
 // containerPID finds the first process of the server container. Its parent is

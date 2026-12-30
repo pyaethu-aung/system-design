@@ -2,7 +2,7 @@
 
 Next.js 16.5 can run API routes written in Go. This sample measures when that saves CPU time, and when it doesn't.
 
-It repeats the two comparisons from the article [Native Languages in Next.js](https://nextjs.org/blog/native-languages-in-nextjs). The article shares its results but not its code, so the work done here is our own.
+It repeats the two comparisons from the article [Native Languages in Next.js](https://nextjs.org/blog/native-languages-in-nextjs). The article shares its results but not its code, so the work done here is our own. A third test goes further than the article: [how much traffic with a database](#with-a-database-how-much-traffic-can-it-handle) each version can handle.
 
 ## Problem
 
@@ -30,6 +30,8 @@ The app is in [`web/`](web/). It has these routes:
 | orders | Read 25,000 orders as JSON, group them by customer, sort, and return a summary | [route.ts](web/app/api/ts/orders/route.ts) | [route.go](web/app/api/go/orders/route.go), [with go-json](web/app/api/go/orders-fast/route.go) |
 | primes | Count the prime numbers up to 700,000 | [route.ts](web/app/api/ts/primes/route.ts) | [route.go](web/app/api/go/primes/route.go) |
 | hello | Return a short message, as in the article | – | [route.go](web/app/api/go/hello/route.go) |
+| database orders | Read the latest 20 orders of a customer, or add a new order | [route.ts](web/app/api/ts/db/orders/route.ts) | [route.go](web/app/api/go/db/orders/route.go) |
+| database report | Load the latest 1,000 orders and return the same summary as orders | [route.ts](web/app/api/ts/db/report/route.ts) | [route.go](web/app/api/go/db/report/route.go) |
 
 Orders has two Go routes. One reads JSON with Go's standard library, the other with [go-json](https://github.com/goccy/go-json). Only the import is different, and [the rest of the work](web/internal/orders/orders.go) is shared.
 
@@ -156,6 +158,54 @@ To see which limit matters, we also ran it with only the CPU limit, and with no 
 - **2 CPUs took away most of the gain of the direct Go server.** Via Node.js, the limit made almost no difference to hello.
 - **The slowest direct Go requests had to wait for Docker.** When a container uses up its CPU time, Docker pauses it until the next 0.1 s slice. That happened in almost every slice, because the benchmark sends as many requests as it can. With less traffic, p99 should be lower.
 
+## With a database: how much traffic can it handle?
+
+The tests above ask how much CPU time a route needs. In production, the question is usually another one: how many requests per second can the server handle before users have to wait?
+
+This test sends traffic more like that of a small shop:
+
+- **80% reads** of a customer's latest 20 orders, **15% writes** of a new order, and **5% reports** over the latest 1,000 orders.
+- **Requests come at a fixed rate**, at random moments, even if the server is still busy with earlier ones. Time counts from the moment a request was due, so waiting in line is included.
+- **The rate goes up** until p99 is over 100 ms or requests fail. Each rate runs 5 times for 4 seconds, and the results show the median.
+
+| | Spec |
+|---|---|
+| Each server | Its own container with 2 CPUs, 512 MB of memory and no swap, as above |
+| Database | PostgreSQL 18 in a new container for each version, with 2 CPUs, 1 GB of memory and 500,000 orders |
+| Connections | Up to 256 to the server, and 10 from the server to the database |
+| Libraries | [pg](https://node-postgres.com/) in TypeScript, [pgx](https://github.com/jackc/pgx) in Go, with the same SQL and prepared statements |
+
+After building the image as above, this takes about 6 minutes:
+
+```bash
+docker run --rm --init -v /var/run/docker.sock:/var/run/docker.sock nextjs-go-routes \
+  bench -docker nextjs-go-routes -db
+```
+
+We ran it twice, the second time with the versions in reverse order. Both results are shown:
+
+| | route.ts | route.go via Node.js | route.go direct |
+|---|---|---|---|
+| **Highest rate that kept up** | 5,000 / 6,000 | 8,000 / 6,000 | 8,000 / 8,000 |
+| Most requests answered per second | 5,722 / 5,839 | 7,961 / 7,606 | 9,677 / 9,643 |
+| At 1,000 per second: p99 | 5.5 / 3.9 ms | 3.1 / 2.8 ms | 3.6 / 6.3 ms |
+| At 1,000 per second: CPUs used | 0.31 / 0.26 | 0.35 / 0.31 | 0.35 / 0.39 |
+| At 5,000 per second: p99 | 37.9 / 12.4 ms | 5.3 / 16.1 ms | 3.3 / 3.2 ms |
+| At 5,000 per second: CPUs used | 1.06 / 0.85 | 1.11 / 1.02 | 1.14 / 1.29 |
+
+**What it shows**
+
+- **At 1,000 requests per second, the language made no real difference.** All three used less than half of one CPU and were just as quick.
+- **Go raised the limit.** At their best, Go behind Node.js answered about a third more requests than `route.ts`, and direct Go about two thirds more.
+- **But not by using less CPU.** At the same rate, Go used as much CPU time as TypeScript or a little more. `route.ts` probably stopped first because JavaScript runs on one thread: it never used both CPUs fully, while Go did.
+- **At the top, the database was full too.** At 10,000 requests per second, direct Go and PostgreSQL both used all of their 2 CPUs. A faster server alone would not have helped much more.
+
+**Limits of this test**
+
+- Now and then, everything stalled for a moment, in every version. We did not find out why. The median hides this, but the program also prints the slowest of the 5 runs, which was sometimes over 200 ms even at low rates. So don't read much into small differences in p99.
+- Everything runs on one laptop, so there is no real network, and the three containers share the same machine.
+- The mix of requests is made up. With heavier reports or slower queries, the result can be different.
+
 ## Trade-offs
 
 - **Two languages.** You need the Go toolchain to build, and people who can maintain both.
@@ -186,3 +236,5 @@ The article gives Anthropic's move of an API from Python to Rust as an example o
 - [route.go in the Next.js docs](https://nextjs.org/docs/app/api-reference/file-conventions/route-go)
 - [encoding/json in the Go docs](https://pkg.go.dev/encoding/json)
 - [go-json](https://github.com/goccy/go-json)
+- [node-postgres](https://node-postgres.com/)
+- [pgx](https://github.com/jackc/pgx)
