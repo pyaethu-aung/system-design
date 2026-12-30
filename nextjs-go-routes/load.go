@@ -23,6 +23,9 @@ func newClient(connections int) *http.Client {
 		Transport: &http.Transport{
 			MaxIdleConnsPerHost: connections,
 			DisableCompression:  true,
+			// Node.js closes idle connections after 5 seconds. Close them earlier, or
+			// a request could be sent just as its connection goes away.
+			IdleConnTimeout: 2 * time.Second,
 		},
 	}
 }
