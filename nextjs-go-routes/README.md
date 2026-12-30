@@ -129,7 +129,7 @@ The second command lets the benchmark control Docker, because it starts a new co
 
 | CPU time for 200 requests | route.ts | route.go | Compared with route.ts |
 |---|---|---|---|
-| orders, standard JSON library | 10.50 s | 9.13 s | **13% less** |
+| orders, standard JSON library | 10.50 s | 9.13 s | 13% less, but see below |
 | orders, go-json | 10.50 s | 4.17 s | **60% less** |
 | primes | 8.61 s | 4.44 s | **48% less** |
 
@@ -139,7 +139,7 @@ The second command lets the benchmark control Docker, because it starts a new co
 | p99 | 3.16 ms | 43.46 ms | **14x as long** |
 | CPU time per request | 64 µs | 76 µs | 20% more |
 
-A second run gave nearly the same numbers, and no server ran out of memory.
+These are the numbers of the first of five runs. In all five, go-json used 58% to 64% less CPU time, and primes 32% to 50% less. With the standard JSON library, Go ranged from 13% less to 12% more, so that one is a tie. The laptop was busier in some runs than in others.
 
 To see which limit matters, we also ran it with only the CPU limit, and with no limits:
 
@@ -154,7 +154,7 @@ To see which limit matters, we also ran it with only the CPU limit, and with no 
 **What it shows**
 
 - **Little memory made Node.js much slower at large JSON.** With 512 MB, `route.ts` used more than twice the CPU time for orders. Node.js probably uses a smaller heap there and has to clean it up more often, but we did not check this. Primes needs almost no memory and did not change.
-- **So the winner changed.** On the laptop, Go with its standard library used twice as much CPU time for orders. Here it used a little less.
+- **So Go caught up.** On the laptop, Go with its standard library used twice as much CPU time for orders. Here it used about the same, and with go-json less than half.
 - **2 CPUs took away most of the gain of the direct Go server.** Via Node.js, the limit made almost no difference to hello.
 - **The slowest direct Go requests had to wait for Docker.** When a container uses up its CPU time, Docker pauses it until the next 0.1 s slice. That happened in almost every slice, because the benchmark sends as many requests as it can. With less traffic, p99 should be lower.
 
