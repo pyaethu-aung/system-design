@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" role="img">
+<title>Cumulative active CPU time</title>
+<style>
+text { font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; fill: #191919 }
+.title { font-size: 18px; font-weight: 600 }
+.group { font-weight: 600 }
+.muted { fill: #666666 }
+.surface { fill: #ffffff }
+.axis { stroke: #c2c2c2 }
+.node { fill: #257de0 }
+.go { fill: #f47230 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #efefef }
+  .muted { fill: #9c9c9c }
+  .surface { fill: #191919 }
+  .axis { stroke: #474747 }
+  .node { fill: #338ced }
+  .go { fill: #e76624 }
+}
+</style>
+<rect class="surface" width="720" height="320" rx="8"/>
+<text x="24" y="36" class="title" text-anchor="start">Cumulative active CPU time</text>
+<text x="24" y="58" class="muted" text-anchor="start">Seconds for 200 requests, lower is better</text>
+<text x="24" y="94" class="group" text-anchor="start">orders</text>
+<text x="152" y="122" class="muted" text-anchor="end">route.ts</text>
+<path class="node" d="M164 106h207a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-207z"/>
+<text x="383" y="122" class="value" text-anchor="start">4.23 s</text>
+<text x="152" y="154" class="muted" text-anchor="end">route.go</text>
+<path class="go" d="M164 138h436a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-436z"/>
+<text x="612" y="154" class="value" text-anchor="start">8.81 s</text>
+<text x="152" y="186" class="muted" text-anchor="end">route.go, go-json</text>
+<path class="go" d="M164 170h195a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-195z"/>
+<text x="371" y="186" class="value" text-anchor="start">3.99 s</text>
+<line class="axis" x1="164" x2="164" y1="102" y2="196"/>
+<text x="24" y="230" class="group" text-anchor="start">primes</text>
+<text x="152" y="258" class="muted" text-anchor="end">route.ts</text>
+<path class="node" d="M164 242h408a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-408z"/>
+<text x="584" y="258" class="value" text-anchor="start">8.25 s</text>
+<text x="152" y="290" class="muted" text-anchor="end">route.go</text>
+<path class="go" d="M164 274h210a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-210z"/>
+<text x="386" y="290" class="value" text-anchor="start">4.30 s</text>
+<line class="axis" x1="164" x2="164" y1="238" y2="300"/>
+</svg>
